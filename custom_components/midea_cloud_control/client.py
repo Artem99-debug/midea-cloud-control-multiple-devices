@@ -1,4 +1,4 @@
-"Cloud-relayed control for Midea-protocol air conditioners.
+"""Cloud-relayed control for Midea-protocol air conditioners.
 
 The client is shared by all appliance config entries belonging to the same
 cloud account. Requests are serialized because the cloud session and the
