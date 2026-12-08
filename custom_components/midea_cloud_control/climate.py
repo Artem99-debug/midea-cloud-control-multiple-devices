@@ -109,10 +109,10 @@ class MideaCloudClimate(CoordinatorEntity[MideaCloudCoordinator], ClimateEntity)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         if hvac_mode == HVACMode.OFF:
-            await self.coordinator.async_set_state(power_on=False)
+            await self.coordinator.async_set_state(beep=True, power_on=False)
             return
         await self.coordinator.async_set_state(
-            power_on=True, operational_mode=HVAC_TO_MODE[hvac_mode]
+            beep=True, power_on=True, operational_mode=HVAC_TO_MODE[hvac_mode]
         )
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
@@ -122,7 +122,7 @@ class MideaCloudClimate(CoordinatorEntity[MideaCloudCoordinator], ClimateEntity)
         await self.coordinator.async_set_state(swing_mode=SWING_TO_MODE[swing_mode])
 
     async def async_turn_on(self) -> None:
-        await self.coordinator.async_set_state(power_on=True)
+        await self.coordinator.async_set_state(beep=True, power_on=True)
 
     async def async_turn_off(self) -> None:
-        await self.coordinator.async_set_state(power_on=False)
+        await self.coordinator.async_set_state(beep=True, power_on=False)
