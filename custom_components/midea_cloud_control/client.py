@@ -137,8 +137,12 @@ class MideaCloudClient:
             now = time.monotonic()
             if now - self._last_reconnect < _RECONNECT_COOLDOWN:
                 raise
-            self._last_reconnect = now
+            # Start the cooldown only after authentication succeeds. If login
+            # itself fails (for example during a transient cloud outage), the
+            # next poll must be allowed to try again instead of being blocked
+            # for the full cooldown window.
             await self.connect()
+            self._last_reconnect = time.monotonic()
             return await self._query_once(appliance_id)
 
     async def query(self, appliance_id: int) -> StateResponse:
