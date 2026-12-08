@@ -134,6 +134,22 @@ class SharedClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.connect.await_count, 2)
         self.assertEqual(self.client._query_once.await_count, 3)
 
+    async def test_set_state_passes_beep_flag_to_command(self):
+        self.client._query_unlocked = AsyncMock(return_value=make_state())
+        sent_commands = []
+
+        async def send(_, command):
+            sent_commands.append(command)
+            return make_state()
+
+        self.client._send = AsyncMock(side_effect=send)
+
+        await self.client.set_state(123, beep=True, power_on=True)
+        await self.client.set_state(123, power_on=False)
+
+        self.assertTrue(sent_commands[0].beep_on)
+        self.assertFalse(sent_commands[1].beep_on)
+
     async def test_write_is_never_retried(self):
         self.client._query_unlocked = AsyncMock(return_value=make_state())
         self.client._send = AsyncMock(
