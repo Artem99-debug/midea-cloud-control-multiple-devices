@@ -96,6 +96,7 @@ class FakeConfigEntries:
         self.forwarded = []
         self.unloaded = []
         self.forward_error = None
+        self.unload_result = True
 
     async def async_forward_entry_setups(self, entry, platforms):
         self.forwarded.append(entry.entry_id)
@@ -104,7 +105,7 @@ class FakeConfigEntries:
 
     async def async_unload_platforms(self, entry, platforms):
         self.unloaded.append(entry.entry_id)
-        return True
+        return self.unload_result
 
 
 class FakeHass:
@@ -186,6 +187,23 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hass.config_entries.unloaded, ["entry-1"])
         self.assertNotIn("entry-1", hass.data.get("midea_cloud_control", {}))
         self.assertEqual(hass.data[integration._CLIENTS_KEY], {})
+
+    async def test_failed_rollback_keeps_client_for_partially_loaded_platform(self):
+        hass = FakeHass()
+        entry = make_entry("entry-1", 101)
+        hass.config_entries.forward_error = RuntimeError("platform load failed")
+        hass.config_entries.unload_result = False
+
+        with self.assertRaisesRegex(RuntimeError, "platform load failed"):
+            await integration.async_setup_entry(hass, entry)
+
+        client = FakeClient.instances[0]
+        client.close.assert_not_awaited()
+        self.assertIn("entry-1", hass.data["midea_cloud_control"])
+        self.assertEqual(
+            hass.data[integration._CLIENTS_KEY][("Ariston Clima", "user@example.com")]["entries"],
+            {"entry-1"},
+        )
 
     async def test_coordinator_initial_refresh_failure_releases_reference(self):
         hass = FakeHass()
