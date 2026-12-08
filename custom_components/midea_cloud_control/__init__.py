@@ -1,13 +1,10 @@
-"""Midea Cloud Control integration.
-
-Controls Midea-protocol appliances via the vendor cloud's transparent-send
-endpoint, for devices that cannot be controlled locally because Midea retired
-the token service that local control depends on.
-"""
+"""Midea Cloud Control integration."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
@@ -21,35 +18,91 @@ from .coordinator import MideaCloudCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
+# Kept separate from hass.data[DOMAIN], whose entries are coordinators used
+# by the climate platform.
+_CLIENTS_KEY = f"{DOMAIN}_shared_clients"
+_CLIENTS_LOCK_KEY = f"{DOMAIN}_shared_clients_lock"
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up a config entry."""
-    client = MideaCloudClient(
-        entry.data[CONF_USERNAME],
-        entry.data[CONF_PASSWORD],
+
+def _account_key(entry: ConfigEntry) -> tuple[str, str]:
+    return (
         entry.data[CONF_CLOUD],
-        session=async_get_clientsession(hass),
+        entry.data[CONF_USERNAME].strip().casefold(),
     )
 
-    try:
-        await client.connect()
-    except CloudError as err:
-        raise ConfigEntryNotReady(f"Could not log in to {entry.data[CONF_CLOUD]}: {err}") from err
+
+async def _release_client(
+    hass: HomeAssistant, key: tuple[str, str], entry_id: str
+) -> None:
+    """Release one config entry's reference to its shared cloud client."""
+    registry: dict[tuple[str, str], dict[str, Any]] = hass.data.get(_CLIENTS_KEY, {})
+    lock: asyncio.Lock = hass.data.setdefault(_CLIENTS_LOCK_KEY, asyncio.Lock())
+    async with lock:
+        record = registry.get(key)
+        if record is None:
+            return
+        record["entries"].discard(entry_id)
+        if not record["entries"]:
+            registry.pop(key, None)
+            await record["client"].close()
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up an appliance using the account's shared authenticated client."""
+    key = _account_key(entry)
+    registry: dict[tuple[str, str], dict[str, Any]] = hass.data.setdefault(
+        _CLIENTS_KEY, {}
+    )
+    lock: asyncio.Lock = hass.data.setdefault(_CLIENTS_LOCK_KEY, asyncio.Lock())
+
+    async with lock:
+        record = registry.get(key)
+        if record is None:
+            client = MideaCloudClient(
+                entry.data[CONF_USERNAME],
+                entry.data[CONF_PASSWORD],
+                entry.data[CONF_CLOUD],
+                session=async_get_clientsession(hass),
+            )
+            try:
+                await client.connect()
+            except CloudError as err:
+                raise ConfigEntryNotReady(
+                    f"Could not log in to {entry.data[CONF_CLOUD]}: {err}"
+                ) from err
+            record = {"client": client, "entries": set()}
+            registry[key] = record
+        else:
+            # Do not silently reuse a logged-in client if a config entry has
+            # different credentials for the same cloud username.
+            if record["client"]._password != entry.data[CONF_PASSWORD]:
+                raise ConfigEntryNotReady(
+                    "Multiple passwords are configured for the same cloud account. "
+                    "Update the appliance entries to use the same credentials."
+                )
+
+        record["entries"].add(entry.entry_id)
+        client = record["client"]
 
     coordinator = MideaCloudCoordinator(
-        hass, client,
+        hass,
+        client,
         int(entry.data[CONF_APPLIANCE_ID]),
         entry.data[CONF_APPLIANCE_NAME],
     )
-    await coordinator.async_config_entry_first_refresh()
-
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    try:
+        await coordinator.async_config_entry_first_refresh()
+        hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except Exception:
+        await _release_client(hass, key, entry.entry_id)
+        raise
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry."""
+    """Unload an appliance and release its shared cloud client reference."""
     if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        await _release_client(hass, _account_key(entry), entry.entry_id)
     return unloaded
