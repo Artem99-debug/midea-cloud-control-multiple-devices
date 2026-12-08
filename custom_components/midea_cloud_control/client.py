@@ -170,6 +170,8 @@ class MideaCloudClient:
             # Do not retry a write: a timeout can happen after the appliance
             # has already applied the command.
             response = await self._send(appliance_id, command)
-            if not isinstance(response, StateResponse):
-                raise CloudError(f"Unexpected response type {type(response).__name__}")
-            return response
+            if isinstance(response, StateResponse):
+                return response
+            # Some cloud/device combinations acknowledge a set command with
+            # a generic response. Read back state instead of reporting failure.
+            return await self._query_unlocked(appliance_id)
