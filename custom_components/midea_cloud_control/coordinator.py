@@ -36,7 +36,10 @@ class MideaCloudCoordinator(DataUpdateCoordinator[StateResponse]):
     async def async_set_state(self, **changes: object) -> None:
         """Push a state change, then refresh so the UI reflects the device."""
         try:
-            await self.client.set_state(self.appliance_id, **changes)
+            state = await self.client.set_state(self.appliance_id, **changes)
         except CloudError as err:
             raise UpdateFailed(f"Cloud command failed: {err}") from err
-        await self.async_request_refresh()
+        # set_state already returns the acknowledged state (or reads it back
+        # when the cloud only returns a generic acknowledgement). Reuse it
+        # instead of issuing another cloud query after every command.
+        self.async_set_updated_data(state)
