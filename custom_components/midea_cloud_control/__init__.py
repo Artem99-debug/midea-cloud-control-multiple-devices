@@ -104,15 +104,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         # Forwarding may have loaded some platforms before another platform
-        # failed. Best-effort unload those partial platforms before releasing
-        # the shared client reference. Preserve the original setup exception.
+        # failed. Release the client only after those partial platforms unload;
+        # otherwise they may still hold a coordinator using this client.
+        rollback_complete = True
         if platforms_forwarding_started:
             try:
-                await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+                rollback_complete = await hass.config_entries.async_unload_platforms(
+                    entry, PLATFORMS
+                )
             except Exception:
+                rollback_complete = False
                 _LOGGER.exception("Failed to roll back partially loaded platforms")
-        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
-        await _release_client(hass, key, entry.entry_id)
+        if rollback_complete:
+            hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
+            await _release_client(hass, key, entry.entry_id)
+        else:
+            _LOGGER.error(
+                "Could not unload partially loaded platforms for %s; "
+                "keeping its shared cloud client alive",
+                entry.entry_id,
+            )
         raise
     return True
 
