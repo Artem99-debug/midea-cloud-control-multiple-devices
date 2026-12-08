@@ -62,6 +62,14 @@ class MideaCloudClient:
         self._connect_lock = asyncio.Lock()
         self._last_reconnect = float("-inf")
 
+    def credentials_match(self, account: str, password: str, cloud_name: str) -> bool:
+        """Return whether these credentials identify this exact cloud account."""
+        return (
+            self._account.strip().casefold() == account.strip().casefold()
+            and self._password == password
+            and self._cloud_name == cloud_name
+        )
+
     async def __aenter__(self) -> MideaCloudClient:
         await self.connect()
         return self
