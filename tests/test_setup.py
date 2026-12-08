@@ -187,6 +187,29 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("entry-1", hass.data.get("midea_cloud_control", {}))
         self.assertEqual(hass.data[integration._CLIENTS_KEY], {})
 
+    async def test_coordinator_initial_refresh_failure_releases_reference(self):
+        hass = FakeHass()
+        entry = make_entry("entry-1", 101)
+
+        async def fail_refresh(self):
+            raise RuntimeError("initial refresh failed")
+
+        original = integration.MideaCloudCoordinator
+
+        class FailingCoordinator(FakeCoordinator):
+            async_config_entry_first_refresh = fail_refresh
+
+        integration.MideaCloudCoordinator = FailingCoordinator
+        try:
+            with self.assertRaisesRegex(RuntimeError, "initial refresh failed"):
+                await integration.async_setup_entry(hass, entry)
+        finally:
+            integration.MideaCloudCoordinator = original
+
+        FakeClient.instances[0].close.assert_awaited_once()
+        self.assertEqual(hass.data[integration._CLIENTS_KEY], {})
+        self.assertNotIn("entry-1", hass.data.get("midea_cloud_control", {}))
+
     async def test_failed_unload_keeps_shared_client_reference(self):
         hass = FakeHass()
         entry = make_entry("entry-1", 101)
