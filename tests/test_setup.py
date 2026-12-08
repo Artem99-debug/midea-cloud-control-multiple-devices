@@ -154,7 +154,7 @@ class ConfigEntryLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(unload_results, [True] * 5)
         client.close.assert_awaited_once()
-        self.assertNotIn(integration._CLIENTS_KEY, hass.data)
+        self.assertEqual(hass.data[integration._CLIENTS_KEY], {})
         self.assertEqual(hass.data["midea_cloud_control"], {})
 
     async def test_different_password_is_rejected_without_damaging_shared_client(self):
