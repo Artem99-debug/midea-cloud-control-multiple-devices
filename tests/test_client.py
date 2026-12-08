@@ -162,6 +162,26 @@ class SharedClientTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_close_does_not_close_home_assistant_session(self):
+        session = AsyncMock()
+        self.client._session = session
+        self.client._owns_session = False
+
+        await self.client.close()
+
+        session.close.assert_not_awaited()
+        self.assertIs(self.client._session, session)
+
+    async def test_close_closes_client_owned_session(self):
+        session = AsyncMock()
+        self.client._session = session
+        self.client._owns_session = True
+
+        await self.client.close()
+
+        session.close.assert_awaited_once()
+        self.assertIsNone(self.client._session)
+
     async def test_unknown_state_field_is_rejected(self):
         with self.assertRaises(ValueError):
             await self.client.set_state(123, made_up_field=True)
