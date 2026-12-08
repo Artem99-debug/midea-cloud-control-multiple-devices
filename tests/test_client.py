@@ -162,6 +162,24 @@ class SharedClientTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_failed_login_closes_owned_http_session(self):
+        import _mcc_test.client as client_module
+
+        session = AsyncMock()
+        cloud = types.SimpleNamespace(login=AsyncMock(return_value=False))
+        original_factory = client_module.get_midea_cloud
+        client_module.get_midea_cloud = lambda *args: cloud
+        self.client._session = session
+        self.client._owns_session = True
+        try:
+            with self.assertRaises(CloudError):
+                await self.client.connect()
+        finally:
+            client_module.get_midea_cloud = original_factory
+
+        session.close.assert_awaited_once()
+        self.assertIsNone(self.client._session)
+
     async def test_close_does_not_close_home_assistant_session(self):
         session = AsyncMock()
         self.client._session = session
