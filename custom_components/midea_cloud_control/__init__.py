@@ -94,13 +94,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         int(entry.data[CONF_APPLIANCE_ID]),
         entry.data[CONF_APPLIANCE_NAME],
     )
+    platforms_forwarding_started = False
     try:
         await coordinator.async_config_entry_first_refresh()
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+        platforms_forwarding_started = True
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    except Exception:
-        # Platform forwarding can fail after the coordinator has been stored.
-        # Remove that partial setup before releasing the shared client reference.
+    except BaseException:
+        # Forwarding may have loaded some platforms before another platform
+        # failed. Best-effort unload those partial platforms before releasing
+        # the shared client reference. Preserve the original setup exception.
+        if platforms_forwarding_started:
+            try:
+                await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+            except Exception:
+                _LOGGER.exception("Failed to roll back partially loaded platforms")
         hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
         await _release_client(hass, key, entry.entry_id)
         raise
