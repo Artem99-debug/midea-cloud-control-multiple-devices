@@ -90,8 +90,14 @@ class MideaCloudClient:
                 if not logged_in:
                     raise CloudError("Cloud login rejected")
             except CloudError:
+                if self._owns_session and self._session is not None:
+                    await self._session.close()
+                    self._session = None
                 raise
             except Exception as err:
+                if self._owns_session and self._session is not None:
+                    await self._session.close()
+                    self._session = None
                 raise CloudError(f"Cloud login failed ({type(err).__name__})") from None
             self._cloud = cloud
             _LOGGER.debug("Authenticated shared client for %s", self._cloud_name)
