@@ -145,6 +145,23 @@ class SharedClientTests(unittest.IsolatedAsyncioTestCase):
 
         self.client._send.assert_awaited_once()
 
+    async def test_shared_client_matches_exact_cloud_credentials(self):
+        self.assertTrue(
+            self.client.credentials_match(
+                "TEST@example.invalid", "not-a-password", "NetHome Plus"
+            )
+        )
+        self.assertFalse(
+            self.client.credentials_match(
+                "test@example.invalid", "different-password", "NetHome Plus"
+            )
+        )
+        self.assertFalse(
+            self.client.credentials_match(
+                "test@example.invalid", "not-a-password", "Ariston Clima"
+            )
+        )
+
     async def test_unknown_state_field_is_rejected(self):
         with self.assertRaises(ValueError):
             await self.client.set_state(123, made_up_field=True)
