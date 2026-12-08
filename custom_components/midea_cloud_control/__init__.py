@@ -75,7 +75,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         else:
             # Do not silently reuse a logged-in client if a config entry has
             # different credentials for the same cloud username.
-            if record["client"]._password != entry.data[CONF_PASSWORD]:
+            if not record["client"].credentials_match(
+                entry.data[CONF_USERNAME],
+                entry.data[CONF_PASSWORD],
+                entry.data[CONF_CLOUD],
+            ):
                 raise ConfigEntryNotReady(
                     "Multiple passwords are configured for the same cloud account. "
                     "Update the appliance entries to use the same credentials."
@@ -95,6 +99,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except Exception:
+        # Platform forwarding can fail after the coordinator has been stored.
+        # Remove that partial setup before releasing the shared client reference.
+        hass.data.get(DOMAIN, {}).pop(entry.entry_id, None)
         await _release_client(hass, key, entry.entry_id)
         raise
     return True
