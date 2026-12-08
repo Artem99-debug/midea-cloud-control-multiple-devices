@@ -89,6 +89,26 @@ class SharedClientTests(unittest.IsolatedAsyncioTestCase):
         self.client.connect.assert_awaited_once()
         self.assertEqual(self.client._query_once.await_count, 2)
 
+    async def test_failed_reconnect_does_not_start_cooldown(self):
+        self.client._query_once = AsyncMock(side_effect=[
+            CloudError("expired session"),
+            CloudError("expired session"),
+            make_state(),
+        ])
+        self.client.connect = AsyncMock(side_effect=[
+            CloudError("temporary login failure"),
+            None,
+        ])
+
+        with self.assertRaises(CloudError):
+            await self.client.query(123)
+
+        result = await self.client.query(123)
+
+        self.assertIsInstance(result, StateResponse)
+        self.assertEqual(self.client.connect.await_count, 2)
+        self.assertEqual(self.client._query_once.await_count, 3)
+
     async def test_write_is_never_retried(self):
         self.client._query_unlocked = AsyncMock(return_value=make_state())
         self.client._send = AsyncMock(
