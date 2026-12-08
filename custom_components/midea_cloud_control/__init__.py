@@ -88,14 +88,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         record["entries"].add(entry.entry_id)
         client = record["client"]
 
-    coordinator = MideaCloudCoordinator(
-        hass,
-        client,
-        int(entry.data[CONF_APPLIANCE_ID]),
-        entry.data[CONF_APPLIANCE_NAME],
-    )
     platforms_forwarding_started = False
     try:
+        # Include coordinator construction in the guarded setup block so even
+        # an initialization error releases this entry's shared-client reference.
+        coordinator = MideaCloudCoordinator(
+            hass,
+            client,
+            int(entry.data[CONF_APPLIANCE_ID]),
+            entry.data[CONF_APPLIANCE_NAME],
+        )
         await coordinator.async_config_entry_first_refresh()
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
         platforms_forwarding_started = True
