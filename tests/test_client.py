@@ -77,6 +77,31 @@ class SharedClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(current.target_temperature, 24)
         self.assertEqual(current.fan_speed, 60)
 
+    async def test_five_appliances_share_one_serialized_client(self):
+        active_requests = 0
+        max_active_requests = 0
+        appliance_ids = []
+
+        async def query(appliance_id):
+            nonlocal active_requests, max_active_requests
+            active_requests += 1
+            max_active_requests = max(max_active_requests, active_requests)
+            appliance_ids.append(appliance_id)
+            await asyncio.sleep(0)
+            active_requests -= 1
+            return make_state()
+
+        self.client._query_unlocked = AsyncMock(side_effect=query)
+
+        results = await asyncio.gather(
+            *(self.client.query(appliance_id) for appliance_id in range(100, 105))
+        )
+
+        self.assertEqual(len(results), 5)
+        self.assertEqual(sorted(appliance_ids), [100, 101, 102, 103, 104])
+        self.assertEqual(max_active_requests, 1)
+        self.assertEqual(self.client._query_unlocked.await_count, 5)
+
     async def test_query_reconnects_and_retries_read_once(self):
         self.client._query_once = AsyncMock(
             side_effect=[CloudError("expired session"), make_state()]
